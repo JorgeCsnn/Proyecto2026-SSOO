@@ -99,8 +99,17 @@ int main()
 
             continue;
         }
+        if (strcmp(orden, "copy") == 0) {
+            if (Copiar(directorio, &ext_blq_inodos,
+                    &ext_bytemaps, &ext_superblock,
+                    memdatos, argumento1, argumento2)) {
 
-             
+                GuardarParticion(fent, &ext_superblock, &ext_bytemaps,
+                                &ext_blq_inodos, directorio, memdatos);
+            }
+
+            continue;
+        }    
     }
 }
 
@@ -341,6 +350,125 @@ int Borrar(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
     directorio[entrada].dir_inodo = NULL_INODO;
 
     printf("Fichero eliminado correctamente\n");
+
+    return 1;
+}
+
+int Copiar(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
+           EXT_BYTE_MAPS *bytemaps, EXT_SIMPLE_SUPERBLOCK *superbloque,
+           EXT_DATOS *memdatos, char *nombreorigen, char *nombredestino)
+{
+    int entradaorigen;
+    int entradalibre = -1;
+    int inodolibre = -1;
+    int i;
+    int j;
+    int bloque;
+    int bloquesnecesarios;
+    int bloqueslibres = 0;
+
+    EXT_SIMPLE_INODE *inodoorigen;
+    EXT_SIMPLE_INODE *inododestino;
+
+    entradaorigen = BuscaFich(directorio, inodos, nombreorigen);
+
+    if (entradaorigen == -1) {
+        printf("ERROR: Fichero origen no encontrado\n");
+        return 0;
+    }
+
+    if (BuscaFich(directorio, inodos, nombredestino) != -1) {
+        printf("ERROR: El fichero destino ya existe\n");
+        return 0;
+    }
+
+    if (strlen(nombredestino) >= LEN_NFICH) {
+        printf("ERROR: Nombre demasiado largo\n");
+        return 0;
+    }
+
+    for (i = 1; i < MAX_FICHEROS; i++) {
+        if (directorio[i].dir_inodo == NULL_INODO) {
+            entradalibre = i;
+            break;
+        }
+    }
+
+    for (i = 3; i < MAX_INODOS; i++) {
+        if (bytemaps->bmap_inodos[i] == 0) {
+            inodolibre = i;
+            break;
+        }
+    }
+
+    if (entradalibre == -1 || inodolibre == -1) {
+        printf("ERROR: No hay espacio para crear el fichero\n");
+        return 0;
+    }
+
+    inodoorigen = &inodos->blq_inodos[
+        directorio[entradaorigen].dir_inodo];
+
+    bloquesnecesarios =
+        (inodoorigen->size_fichero + SIZE_BLOQUE - 1) / SIZE_BLOQUE;
+
+    for (i = PRIM_BLOQUE_DATOS; i < MAX_BLOQUES_PARTICION; i++) {
+        if (bytemaps->bmap_bloques[i] == 0)
+            bloqueslibres++;
+    }
+
+    if (bloqueslibres < bloquesnecesarios) {
+        printf("ERROR: No hay bloques de datos suficientes\n");
+        return 0;
+    }
+
+    inododestino = &inodos->blq_inodos[inodolibre];
+
+    inododestino->size_fichero = inodoorigen->size_fichero;
+
+    for (i = 0; i < MAX_NUMS_BLOQUE_INODO; i++) {
+        inododestino->i_nbloque[i] = NULL_BLOQUE;
+    }
+
+    bytemaps->bmap_inodos[inodolibre] = 1;
+
+    superbloque->s_free_inodes_count--;
+
+    for (i = 0; i < bloquesnecesarios; i++) {
+
+        for (bloque = PRIM_BLOQUE_DATOS;
+             bloque < MAX_BLOQUES_PARTICION; bloque++) {
+
+            if (bytemaps->bmap_bloques[bloque] == 0)
+                break;
+        }
+
+        if (bloque == MAX_BLOQUES_PARTICION) {
+            printf("ERROR: No quedan bloques libres\n");
+            return 0;
+        }
+
+        inododestino->i_nbloque[i] = bloque;
+
+        bytemaps->bmap_bloques[bloque] = 1;
+
+        superbloque->s_free_blocks_count--;
+
+        j = inodoorigen->i_nbloque[i] - PRIM_BLOQUE_DATOS;
+
+        memcpy(memdatos[bloque - PRIM_BLOQUE_DATOS].dato,
+               memdatos[j].dato,
+               SIZE_BLOQUE);
+    }
+
+    strncpy(directorio[entradalibre].dir_nfich,
+            nombredestino, LEN_NFICH - 1);
+
+    directorio[entradalibre].dir_nfich[LEN_NFICH - 1] = '\0';
+
+    directorio[entradalibre].dir_inodo = inodolibre;
+
+    printf("Fichero copiado correctamente\n");
 
     return 1;
 }
