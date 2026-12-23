@@ -13,8 +13,9 @@ int  BuscaFich(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos, char *nombre
 void Directorio(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos);
 int Renombrar(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos, char *nombreantiguo, char *nombrenuevo);
 int Imprimir(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos, EXT_DATOS *memdatos, char *nombre);
-void GuardarParticion(FILE *fich, EXT_SIMPLE_SUPERBLOCK *superbloque, EXT_BYTE_MAPS *bytemaps, EXT_BLQ_INODOS *inodos,EXT_ENTRADA_DIR *directorio, EXT_DATOS *memdatos);
-
+void GuardarParticion(FILE *fich, EXT_SIMPLE_SUPERBLOCK *superbloque, EXT_BYTE_MAPS *bytemaps, EXT_BLQ_INODOS *inodos, EXT_ENTRADA_DIR *directorio, EXT_DATOS *memdatos);
+int Borrar(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,EXT_BYTE_MAPS *bytemaps, EXT_SIMPLE_SUPERBLOCK *superbloque, char *nombre);
+int Copiar(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos, EXT_BYTE_MAPS *bytemaps, EXT_SIMPLE_SUPERBLOCK *superbloque, EXT_DATOS *memdatos, char *nombreorigen, char *nombredestino);
 /* ------------------------- main ------------------------- */
 int main()
 {
@@ -88,6 +89,18 @@ int main()
             fclose(fent);
             return 0;
         }
+        if (strcmp(orden, "remove") == 0) {
+            if (Borrar(directorio, &ext_blq_inodos,
+                    &ext_bytemaps, &ext_superblock, argumento1)) {
+
+                GuardarParticion(fent, &ext_superblock, &ext_bytemaps,
+                                &ext_blq_inodos, directorio, memdatos);
+            }
+
+            continue;
+        }
+
+             
     }
 }
 
@@ -280,4 +293,54 @@ void GuardarParticion(FILE *fich, EXT_SIMPLE_SUPERBLOCK *superbloque,
            MAX_BLOQUES_DATOS * SIZE_BLOQUE, fich);
 
     fflush(fich);
+}
+
+int Borrar(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
+           EXT_BYTE_MAPS *bytemaps, EXT_SIMPLE_SUPERBLOCK *superbloque,
+           char *nombre)
+{
+    int entrada;
+    int numinodo;
+    int i;
+    int numbloque;
+
+    EXT_SIMPLE_INODE *inodo;
+
+    entrada = BuscaFich(directorio, inodos, nombre);
+
+    if (entrada == -1) {
+        printf("ERROR: Fichero no encontrado\n");
+        return 0;
+    }
+
+    numinodo = directorio[entrada].dir_inodo;
+
+    inodo = &inodos->blq_inodos[numinodo];
+
+    for (i = 0; i < MAX_NUMS_BLOQUE_INODO; i++) {
+
+        if (inodo->i_nbloque[i] == NULL_BLOQUE)
+            continue;
+
+        numbloque = inodo->i_nbloque[i];
+
+        bytemaps->bmap_bloques[numbloque] = 0;
+        superbloque->s_free_blocks_count++;
+
+        inodo->i_nbloque[i] = NULL_BLOQUE;
+    }
+
+    bytemaps->bmap_inodos[numinodo] = 0;
+
+    superbloque->s_free_inodes_count++;
+
+    inodo->size_fichero = 0;
+
+    memset(directorio[entrada].dir_nfich, 0, LEN_NFICH);
+
+    directorio[entrada].dir_inodo = NULL_INODO;
+
+    printf("Fichero eliminado correctamente\n");
+
+    return 1;
 }
