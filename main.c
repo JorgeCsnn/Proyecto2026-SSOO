@@ -13,7 +13,7 @@ int  BuscaFich(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos, char *nombre
 void Directorio(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos);
 int Renombrar(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos, char *nombreantiguo, char *nombrenuevo);
 int Imprimir(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos, EXT_DATOS *memdatos, char *nombre);
-
+void GuardarParticion(FILE *fich, EXT_SIMPLE_SUPERBLOCK *superbloque, EXT_BYTE_MAPS *bytemaps, EXT_BLQ_INODOS *inodos,EXT_ENTRADA_DIR *directorio, EXT_DATOS *memdatos);
 
 /* ------------------------- main ------------------------- */
 int main()
@@ -74,17 +74,16 @@ int main()
         if (strcmp(orden, "rename") == 0) {
             if (Renombrar(directorio, &ext_blq_inodos,
                         argumento1, argumento2)) {
-                
+                GuardarParticion(fent, &ext_superblock, &ext_bytemaps,
+                                &ext_blq_inodos, directorio, memdatos);
             }
             continue;
         }
-
         if (strcmp(orden, "imprimir") == 0) {
             Imprimir(directorio, &ext_blq_inodos,
                     memdatos, argumento1);
             continue;
         }        
-
         if (strcmp(orden, "salir") == 0) {
             fclose(fent);
             return 0;
@@ -184,6 +183,7 @@ void Directorio(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos)
         printf("\n");
     }
 }
+
 int Renombrar(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
               char *nombreantiguo, char *nombrenuevo)
 {
@@ -215,6 +215,7 @@ int Renombrar(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
 
     return 1;
 }
+
 int Imprimir(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
              EXT_DATOS *memdatos, char *nombre)
 {
@@ -253,4 +254,30 @@ int Imprimir(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
     printf("\n");
 
     return 1;
+}
+
+void GuardarParticion(FILE *fich, EXT_SIMPLE_SUPERBLOCK *superbloque,
+                      EXT_BYTE_MAPS *bytemaps, EXT_BLQ_INODOS *inodos,
+                      EXT_ENTRADA_DIR *directorio, EXT_DATOS *memdatos)
+{
+    unsigned char relleno[SIZE_BLOQUE -
+                          MAX_FICHEROS * sizeof(EXT_ENTRADA_DIR)] = {0};
+
+    fseek(fich, 0, SEEK_SET);
+
+    fwrite(superbloque, 1, SIZE_BLOQUE, fich);
+
+    fwrite(bytemaps, 1, SIZE_BLOQUE, fich);
+
+    fwrite(inodos, 1, SIZE_BLOQUE, fich);
+
+    fwrite(directorio, 1,
+           MAX_FICHEROS * sizeof(EXT_ENTRADA_DIR), fich);
+
+    fwrite(relleno, 1, sizeof(relleno), fich);
+
+    fwrite(memdatos, 1,
+           MAX_BLOQUES_DATOS * SIZE_BLOQUE, fich);
+
+    fflush(fich);
 }
