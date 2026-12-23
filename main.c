@@ -1,29 +1,32 @@
-#include <ctype.h>
 #include <stdio.h>
 #include <string.h>
+#include <ctype.h>
 #include "cabeceras.h"
 
 #define LONGITUD_COMANDO 100
 
+/* ------------------------- Prototipos ------------------------- */
 int  ComprobarComando(char *strcomando, char *orden, char *argumento1, char *argumento2);
 void LeeSuperBloque(EXT_SIMPLE_SUPERBLOCK *psup);
 void Printbytemaps(EXT_BYTE_MAPS *ext_bytemaps);
+int  BuscaFich(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos, char *nombre);
+void Directorio(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos);
 
+/* ------------------------- main ------------------------- */
 int main()
 {
-    EXT_DATOS datosfich[MAX_BLOQUES_PARTICION];   /* el disco entero: 100 bloques */
-    FILE *fent;
+    char comando[LONGITUD_COMANDO];
+    char orden[LONGITUD_COMANDO];
+    char argumento1[LONGITUD_COMANDO];
+    char argumento2[LONGITUD_COMANDO];
 
     EXT_SIMPLE_SUPERBLOCK ext_superblock;
     EXT_BYTE_MAPS ext_bytemaps;
     EXT_BLQ_INODOS ext_blq_inodos;
     EXT_ENTRADA_DIR directorio[MAX_FICHEROS];
     EXT_DATOS memdatos[MAX_BLOQUES_DATOS];
-
-    char comando[LONGITUD_COMANDO];
-    char orden[LONGITUD_COMANDO];
-    char argumento1[LONGITUD_COMANDO];
-    char argumento2[LONGITUD_COMANDO];
+    EXT_DATOS datosfich[MAX_BLOQUES_PARTICION];   /* el disco entero: 100 bloques */
+    FILE *fent;
 
     fent = fopen("particion.bin", "r+b");         /* lectura y escritura binaria */
     if (fent == NULL) {
@@ -31,19 +34,21 @@ int main()
         return 1;
     }
 
-    /* fread devuelve cuantos bloques ha leido; deben ser los 100 */
+    /* fread devuelve cuántos bloques ha leído; deben ser los 100 */
     if (fread(datosfich, SIZE_BLOQUE, MAX_BLOQUES_PARTICION, fent) != MAX_BLOQUES_PARTICION) {
         printf("ERROR: particion.bin no tiene %d bloques\n", MAX_BLOQUES_PARTICION);
         fclose(fent);
         return 1;
     }
 
+    /* Repartimos los bloques en sus estructuras */
     memcpy(&ext_superblock, &datosfich[0], SIZE_BLOQUE);
     memcpy(&ext_bytemaps,   &datosfich[1], SIZE_BLOQUE);
     memcpy(&ext_blq_inodos, &datosfich[2], SIZE_BLOQUE);
-    memcpy(directorio,      &datosfich[3], sizeof(directorio));
+    memcpy(directorio,      &datosfich[3], sizeof(directorio));   /* 400 bytes, no 512 */
     memcpy(memdatos,        &datosfich[4], MAX_BLOQUES_DATOS * SIZE_BLOQUE);
 
+    /* Bucle de tratamiento de comandos */
     for (;;) {
         do {
             printf(">> ");
@@ -59,6 +64,11 @@ int main()
             Printbytemaps(&ext_bytemaps);
             continue;
         }
+        if (strcmp(orden, "dir") == 0) {
+            Directorio(directorio, &ext_blq_inodos);
+            continue;
+        }
+
         if (strcmp(orden, "salir") == 0) {
             fclose(fent);
             return 0;
@@ -66,7 +76,9 @@ int main()
     }
 }
 
-/* Devuelve 0 si el comando es valido; distinto de 0 si hay que volver a pedir */
+/* ------------------------- Comprobación de comandos ------------------------- */
+
+/* Devuelve 0 si el comando es válido; distinto de 0 si hay que volver a pedir */
 int ComprobarComando(char *strcomando, char *orden, char *argumento1, char *argumento2)
 {
     const char *validos[] = {"bytemaps", "copy", "dir", "info",
@@ -76,10 +88,10 @@ int ComprobarComando(char *strcomando, char *orden, char *argumento1, char *argu
     orden[0] = argumento1[0] = argumento2[0] = '\0';
     sscanf(strcomando, "%99s %99s %99s", orden, argumento1, argumento2);
 
-    if (orden[0] == '\0')                   /* linea vacia: pedir otra sin error */
+    if (orden[0] == '\0')                   /* línea vacía: pedir otra sin error */
         return 1;
 
-    for (i = 0; orden[i]; i++)              /* la orden no distingue mayusculas */
+    for (i = 0; orden[i]; i++)              /* la orden no distingue mayúsculas */
         orden[i] = tolower((unsigned char)orden[i]);
 
     for (i = 0; i < 8; i++) {
@@ -97,9 +109,12 @@ int ComprobarComando(char *strcomando, char *orden, char *argumento1, char *argu
             return 0;
         }
     }
+
     printf("ERROR: Comando ilegal [bytemaps,copy,dir,info,imprimir,rename,remove,salir]\n");
     return 1;
 }
+
+/* ------------------------- info y bytemaps ------------------------- */
 
 void LeeSuperBloque(EXT_SIMPLE_SUPERBLOCK *psup)
 {
@@ -121,4 +136,35 @@ void Printbytemaps(EXT_BYTE_MAPS *ext_bytemaps)
     for (i = 0; i < 25; i++)
         printf("%d ", ext_bytemaps->bmap_bloques[i]);
     printf("\n");
+}
+
+/* ------------------------- dir ------------------------- */
+
+/* Devuelve el índice de la entrada con ese nombre, o -1 si no existe.
+   Salta la entrada 0 ('.') y las vacías. Distingue mayúsculas. */
+int BuscaFich(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos, char *nombre)
+{
+    int i;
+    (void)inodos;
+    for (i = 1; i < MAX_FICHEROS; i++)
+        if (directorio[i].dir_inodo != NULL_INODO &&
+            strcmp(directorio[i].dir_nfich, nombre) == 0)
+            return i;
+    return -1;
+}
+
+void Directorio(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos)
+{
+    int i, j;
+    for (i = 1; i < MAX_FICHEROS; i++) {
+        if (directorio[i].dir_inodo == NULL_INODO)
+            continue;
+        EXT_SIMPLE_INODE *ino = &inodos->blq_inodos[directorio[i].dir_inodo];
+        printf("%-17s tamaño:%u\tinodo:%u bloques:",
+               directorio[i].dir_nfich, ino->size_fichero, directorio[i].dir_inodo);
+        for (j = 0; j < MAX_NUMS_BLOQUE_INODO; j++)
+            if (ino->i_nbloque[j] != NULL_BLOQUE)
+                printf(" %u", ino->i_nbloque[j]);
+        printf("\n");
+    }
 }
