@@ -11,6 +11,9 @@ void LeeSuperBloque(EXT_SIMPLE_SUPERBLOCK *psup);
 void Printbytemaps(EXT_BYTE_MAPS *ext_bytemaps);
 int  BuscaFich(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos, char *nombre);
 void Directorio(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos);
+int Renombrar(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos, char *nombreantiguo, char *nombrenuevo);
+int Imprimir(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos, EXT_DATOS *memdatos, char *nombre);
+
 
 /* ------------------------- main ------------------------- */
 int main()
@@ -68,6 +71,19 @@ int main()
             Directorio(directorio, &ext_blq_inodos);
             continue;
         }
+        if (strcmp(orden, "rename") == 0) {
+            if (Renombrar(directorio, &ext_blq_inodos,
+                        argumento1, argumento2)) {
+                
+            }
+            continue;
+        }
+
+        if (strcmp(orden, "imprimir") == 0) {
+            Imprimir(directorio, &ext_blq_inodos,
+                    memdatos, argumento1);
+            continue;
+        }        
 
         if (strcmp(orden, "salir") == 0) {
             fclose(fent);
@@ -167,4 +183,74 @@ void Directorio(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos)
                 printf(" %u", ino->i_nbloque[j]);
         printf("\n");
     }
+}
+int Renombrar(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
+              char *nombreantiguo, char *nombrenuevo)
+{
+    int entrada;
+
+    if (strlen(nombrenuevo) >= LEN_NFICH) {
+        printf("ERROR: Nombre demasiado largo\n");
+        return 0;
+    }
+
+    entrada = BuscaFich(directorio, inodos, nombreantiguo);
+
+    if (entrada == -1) {
+        printf("ERROR: Fichero no encontrado\n");
+        return 0;
+    }
+
+    if (BuscaFich(directorio, inodos, nombrenuevo) != -1) {
+        printf("ERROR: Ya existe un fichero con ese nombre\n");
+        return 0;
+    }
+
+    memset(directorio[entrada].dir_nfich, 0, LEN_NFICH);
+
+    strncpy(directorio[entrada].dir_nfich,
+            nombrenuevo, LEN_NFICH - 1);
+
+    printf("Fichero renombrado correctamente\n");
+
+    return 1;
+}
+int Imprimir(EXT_ENTRADA_DIR *directorio, EXT_BLQ_INODOS *inodos,
+             EXT_DATOS *memdatos, char *nombre)
+{
+    int entrada;
+    int i;
+    unsigned int restantes;
+    unsigned int cantidad;
+    EXT_SIMPLE_INODE *inodo;
+
+    entrada = BuscaFich(directorio, inodos, nombre);
+
+    if (entrada == -1) {
+        printf("ERROR: Fichero no encontrado\n");
+        return 0;
+    }
+
+    inodo = &inodos->blq_inodos[directorio[entrada].dir_inodo];
+
+    restantes = inodo->size_fichero;
+
+    for (i = 0; i < MAX_NUMS_BLOQUE_INODO && restantes > 0; i++) {
+
+        if (inodo->i_nbloque[i] == NULL_BLOQUE)
+            break;
+
+        cantidad = restantes > SIZE_BLOQUE
+                  ? SIZE_BLOQUE
+                  : restantes;
+
+        fwrite(memdatos[inodo->i_nbloque[i] - PRIM_BLOQUE_DATOS].dato,
+               1, cantidad, stdout);
+
+        restantes -= cantidad;
+    }
+
+    printf("\n");
+
+    return 1;
 }
