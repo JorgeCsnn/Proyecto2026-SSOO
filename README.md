@@ -1,1 +1,3 @@
-# Proyecto2026-SSOO
+# Proyecto2026-SSOO :
+# Jorge Cisneros Anaya @JorgeCsnn
+# Álvaro García López  @Varilian
